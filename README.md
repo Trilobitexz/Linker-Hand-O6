@@ -1,0 +1,89 @@
+# Linker Hand O6 專題研究
+
+本專案用於開發 **Linker Hand O6** 靈巧手的控制程式、測試腳本與 CAN 通訊實驗，並作為後續逆向工程拆解與結構／控制優化研究的基礎。
+
+---
+
+## 專案分層架構
+
+本專案採用**設定層 + 三層程式架構**，讓每一層職責單純，方便學習、除錯，以及未來替換底層驅動：
+
+```text
+Linker-Hand-O6/
+├── config/                         # 【設定層】統一管理參數
+│   └── hand_config.py              #   關節名稱、安全角度上下限、預設手勢數值
+├── src/
+│   └── linker_o6/                  # 核心套件
+│       ├── driver/                 # 【底層：硬體驅動層】
+│       │   └── o6_driver.py        #   唯一直接呼叫官方 linkerbot_hand SDK 的地方
+│       ├── control/                # 【中層：控制邏輯層】
+│       │   └── controller.py       #   安全夾限、歸零、單指移動、預設手勢控制
+│       └── utils/                  # 【工具層】未來放置日誌與數據記錄工具
+├── scripts/                        # 【應用層：可直接執行的腳本】
+│   ├── 01_check_connection.py      #   步驟 1：連線檢查與讀取目前狀態（不移動）
+│   ├── 02_test_single_finger.py    #   步驟 2：逐一測試單一關節編號與方向
+│   └── 03_demo_gestures.py         #   步驟 3：預設手勢展示（張開/半握/捏取/握拳）
+├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
+├── experiments/                    # 性能量測實驗數據
+├── notes/                          # 專題進度筆記與研究紀錄
+├── requirements.txt                # Python 套件依賴清單
+├── pyproject.toml                  # 套件設定檔
+└── README.md
+```
+
+---
+
+## 快速開始（Windows + CAN）
+
+### 1. 安裝 Python 3.10 以上版本
+請先確認電腦已安裝 Python 3.10+（安裝時記得勾選 **Add python.exe to PATH**）：
+```powershell
+py -3 --version
+```
+
+### 2. 建立虛擬環境並安裝官方 SDK
+在專案根目錄（`Linker-Hand-O6/`）執行：
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+> 若 PowerShell 阻擋 `Activate.ps1`，可直接用 `.\.venv\Scripts\python.exe` 取代下方指令中的 `python`。
+
+### 3. 階段一測試流程（依序執行）
+確認機械手已接好電源與 USB-to-CAN 轉接器（並安裝對應的 USB-to-CAN 驅動）後：
+
+1. **連線與狀態檢查（不會動，最安全）**：
+   ```powershell
+   python scripts/01_check_connection.py
+   ```
+2. **單指獨立測試（確認關節編號 0~5 與彎曲方向）**：
+   ```powershell
+   python scripts/02_test_single_finger.py --joint 2 --angle 120
+   ```
+3. **基本手勢展示**：
+   ```powershell
+   python scripts/03_demo_gestures.py
+   ```
+
+---
+
+## 官方資源與原生 SDK（GitHub：`linker-bot`）
+
+- **Python SDK**：[`linker-bot/linkerbot-hand-python-sdk`](https://github.com/linker-bot/linkerbot-hand-python-sdk)
+- **官方工具集（CLI / TUI / Web）**：[`linker-bot/linkerbot-hand-tools`](https://github.com/linker-bot/linkerbot-hand-tools)
+- **CAN 裝置偵測工具**：[`linker-bot/can-finder-desktop`](https://github.com/linker-bot/can-finder-desktop)
+- **ROS 2 驅動**：[`linker-bot/linkerbot-hand-ros2-sdk`](https://github.com/linker-bot/linkerbot-hand-ros2-sdk)
+- **C++17 SDK**：[`linker-bot/linkerbot-hand-cpp-sdk`](https://github.com/linker-bot/linkerbot-hand-cpp-sdk)
+- **URDF 與 MuJoCo 模擬**：[`linker-bot/linkerhand-urdf`](https://github.com/linker-bot/linkerhand-urdf)、[`linker-bot/linker-sim-mujoco`](https://github.com/linker-bot/linker-sim-mujoco)
+
+---
+
+## 專題階段規劃
+
+1. **階段一：環境建置與讓手動起來（進行中）** — CAN 連線、讀取遙測、單指與基本手勢控制。
+2. **階段二：基準量測（Baseline）** — 拆解前先紀錄原廠運動範圍、速度、延遲與電流／力矩曲線，並熟悉 CAN 封包格式。
+3. **階段三：逆向工程拆解與分析** — 拍照紀錄拆解、盤點致動器與傳動機構，找出設計瓶頸。
+4. **階段四：優化設計與驗證** — 提出機構或控制改良方案，與階段二基準數據量化對比。
