@@ -15,13 +15,13 @@ from config.hand_config import CONNECTION_CONFIG, JOINT_COUNT
 
 @dataclass
 class O6State:
-    """從機械手讀回的狀態快照。"""
+    """從機械手讀回的狀態快照（不支援的欄位會是 None）。"""
 
     angles: list[int]
-    torques: list[int]
-    speeds: list[int]
-    temperatures: list[int]
-    faults: Any
+    torques: list[int] | None = None
+    speeds: list[int] | None = None
+    temperatures: list[int] | None = None
+    faults: Any = None
 
 
 class O6Driver:
@@ -72,15 +72,32 @@ class O6Driver:
         hand = self._require_connected()
         return list(hand.get_angles(timeout=self.timeout_sec).raw)
 
+    def _read_optional(self, fn: Any) -> Any:
+        """讀取選配遙測欄位；若硬體型號不支援則回傳 None。"""
+        from linkerbot_hand.api.errors import UnsupportedOperationError
+
+        try:
+            return fn()
+        except UnsupportedOperationError:
+            return None
+
     def read_state(self) -> O6State:
         """一次讀取完整遙測狀態（角度、力矩、速度、溫度、錯誤碼）。"""
         hand = self._require_connected()
         return O6State(
             angles=list(hand.get_angles(timeout=self.timeout_sec).raw),
-            torques=list(hand.get_torques(timeout=self.timeout_sec).raw),
-            speeds=list(hand.get_speeds(timeout=self.timeout_sec).raw),
-            temperatures=list(hand.get_temperatures(timeout=self.timeout_sec).raw),
-            faults=hand.get_faults(timeout=self.timeout_sec).fault_statuses,
+            torques=self._read_optional(
+                lambda: list(hand.get_torques(timeout=self.timeout_sec).raw)
+            ),
+            speeds=self._read_optional(
+                lambda: list(hand.get_speeds(timeout=self.timeout_sec).raw)
+            ),
+            temperatures=self._read_optional(
+                lambda: list(hand.get_temperatures(timeout=self.timeout_sec).raw)
+            ),
+            faults=self._read_optional(
+                lambda: hand.get_faults(timeout=self.timeout_sec).fault_statuses
+            ),
         )
 
     def set_angles(self, angles: Sequence[int]) -> None:
