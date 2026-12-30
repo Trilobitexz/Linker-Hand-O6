@@ -24,7 +24,9 @@ Linker-Hand-O6/
 │   ├── 02_test_single_finger.py    #   步驟 2：逐一測試單一關節編號與方向
 │   ├── 03_demo_gestures.py         #   步驟 3：預設手勢展示（張開/半握/捏取/握拳）
 │   ├── 04_interactive_sliders.py   #   步驟 4：互動式滑桿與鍵盤微調面板（GUI）
-│   └── 05_demo_smooth_motions.py   #   步驟 5：連續平滑軌跡（波浪手指/剪刀石頭布）
+│   ├── 05_demo_smooth_motions.py   #   步驟 5：連續平滑軌跡（波浪手指/剪刀石頭布）
+│   ├── 06_tactile_heatmap_gui.py   #   步驟 6：五指 10x4 即時觸覺熱力圖（GUI）
+│   └── 07_gentle_grasp.py          #   步驟 7：觸覺自適應輕抓（接觸即停止加壓）
 ├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
 ├── experiments/                    # 【階段二：性能基準量測與 CAN 分析】
 │   ├── 01_step_response.py         #   6 關節階躍響應（延遲、90% 到達時間、均速、誤差）
@@ -81,6 +83,14 @@ python -m pip install -r requirements.txt
 5. **連續平滑軌跡展示（波浪手指 + 剪刀石頭布）**：
    ```powershell
    python scripts/05_demo_smooth_motions.py
+   ```
+6. **五指 10×4 即時觸覺熱力圖（GUI）**：
+   ```powershell
+   python scripts/06_tactile_heatmap_gui.py
+   ```
+7. **觸覺自適應輕抓（接觸物體即單獨停止加壓）**：
+   ```powershell
+   python scripts/07_gentle_grasp.py
    ```
 
 ### 4. 階段二基準量測（速度、延遲與 CAN 封包）

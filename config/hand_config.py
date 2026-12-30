@@ -39,6 +39,18 @@ class ConnectionConfig:
     step_delay_sec: float = 1.0
 
 
+@dataclass(frozen=True)
+class TactileConfig:
+    """觸覺感測與自適應輕抓參數。"""
+
+    rows: int = 10
+    cols: int = 4
+    contact_threshold: int = 25   # 單點法向力超過此值即判定接觸
+    max_display_value: int = 220  # 熱力圖滿色階上限
+    gentle_step: int = 4          # 輕抓每次逼近步進（越小越柔和）
+    gentle_interval_sec: float = 0.05
+
+
 # 預設手勢角度表（raw 0~255；255 通常為完全張開，0 為完全彎曲，實際方向請以實機測試為準）
 PRESET_GESTURES: dict[str, tuple[int, ...]] = {
     "open": (255, 255, 255, 255, 255, 255),     # 五指張開（布 / 安全歸零姿態）
@@ -52,3 +64,4 @@ PRESET_GESTURES: dict[str, tuple[int, ...]] = {
 
 SAFETY_LIMITS = SafetyLimits()
 CONNECTION_CONFIG = ConnectionConfig()
+TACTILE_CONFIG = TactileConfig()

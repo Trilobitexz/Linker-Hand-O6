@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "linker-hand-o6-research"
-version = "0.2.0"
+version = "0.3.0"
 description = "Linker Hand O6 控制程式與逆向工程專題研究"
 readme = "README.md"
 requires-python = ">=3.10"

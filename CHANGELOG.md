@@ -4,6 +4,17 @@
 
 ---
 
+## [v0.3.0] - 2026-12-30
+
+### 新增（Added）
+- **即時觸覺熱力圖 GUI（`scripts/06_tactile_heatmap_gui.py`）**
+  - 即時繪製五指指尖的 `10 × 4`（共 200 點）法向力（`fn`）壓力熱力圖，顯示每指即時最大值、歷史峰值、總壓力與接觸狀態。
+- **觸覺自適應輕抓（`scripts/07_gentle_grasp.py` & `O6Controller.gentle_grasp`）**
+  - 在 `config/hand_config.py` 新增 `TactileConfig`（接觸門檻、輕抓步進與週期）。
+  - 在 `O6Controller` 實作 `gentle_grasp()`：各指獨立監控指尖壓力，一旦觸及門檻立即鎖定該指角度不再加壓，為後續「觸覺防干涉演算法」與易碎物抓取奠定基礎。
+
+---
+
 ## [v0.2.0] - 2026-12-30
 
 ### 新增（Added）

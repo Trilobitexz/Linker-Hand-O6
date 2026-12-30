@@ -8,10 +8,20 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Sequence
+from typing import Any, Sequence
 
-from config.hand_config import JOINT_COUNT, PRESET_GESTURES, SAFETY_LIMITS
+from config.hand_config import JOINT_COUNT, PRESET_GESTURES, SAFETY_LIMITS, TACTILE_CONFIG
 from linker_o6.driver import O6Driver
+
+
+# 各彎曲關節對應的指尖觸覺感測器名稱
+JOINT_TO_FINGER: dict[int, str] = {
+    0: "thumb",
+    2: "index",
+    3: "middle",
+    4: "ring",
+    5: "pinky",
+}
 
 
 class O6Controller:
@@ -107,3 +117,59 @@ class O6Controller:
             duration_sec=duration_sec,
             rate_hz=rate_hz,
         )
+
+    def gentle_grasp(
+        self,
+        contact_threshold: int = TACTILE_CONFIG.contact_threshold,
+        step: int = TACTILE_CONFIG.gentle_step,
+        interval_sec: float = TACTILE_CONFIG.gentle_interval_sec,
+        min_angle: int = 40,
+        thumb_yaw_angle: int = 120,
+        active_joints: Sequence[int] = (0, 2, 3, 4, 5),
+        on_tick: Any = None,
+    ) -> dict[str, Any]:
+        """觸覺自適應輕抓：各指緩慢閉合，一旦指尖觸覺超過門檻即單獨停止加壓。
+
+        Returns:
+            包含 final_angles、locked_joints、peak_forces 的字典。
+        """
+        # 先將大拇指對掌移到預備對握位置，避免橫向掃撞食指
+        angles = self.driver.get_angles()
+        angles[1] = self._clamp(thumb_yaw_angle)
+        self.move_smooth(angles, duration_sec=0.5)
+
+        target_angles = self.driver.get_angles()
+        locked: set[int] = set()
+        peak_forces: dict[str, int] = {f: 0 for f in JOINT_TO_FINGER.values()}
+
+        while len(locked) < len(active_joints):
+            tactile = self.driver.get_tactile()
+            for j in active_joints:
+                if j in locked:
+                    continue
+                finger = JOINT_TO_FINGER.get(j)
+                force_max = max(tactile[finger]) if finger and finger in tactile else 0
+                if finger:
+                    peak_forces[finger] = max(peak_forces[finger], force_max)
+
+                if force_max >= contact_threshold:
+                    # 偵測到接觸！鎖定在目前實測角度，不再繼續加壓
+                    actual_now = self.driver.get_angles()
+                    target_angles[j] = self._clamp(actual_now[j])
+                    locked.add(j)
+                elif target_angles[j] <= min_angle:
+                    target_angles[j] = self._clamp(min_angle)
+                    locked.add(j)
+                else:
+                    target_angles[j] = self._clamp(target_angles[j] - step)
+
+            self.move_all(target_angles)
+            if on_tick is not None:
+                on_tick(target_angles, tactile, locked)
+            time.sleep(interval_sec)
+
+        return {
+            "final_angles": target_angles,
+            "locked_joints": sorted(locked),
+            "peak_forces": peak_forces,
+        }
