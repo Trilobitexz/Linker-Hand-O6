@@ -1,12 +1,8 @@
-"""模擬層：封裝 Linker Hand O6 MuJoCo 抓取場景與 O6 角度映射。
+"""模擬層：封裝 Linker Hand O6 MuJoCo 可移動手腕抓取環境。
 
-將實機 O6 6 軸 raw 角度 (0=彎曲, 255=張開) 精準映射至 MuJoCo 6 顆致動器：
-    O6 [0] thumb_flex  -> MuJoCo ctrl[1] rh_thumb_cmc_pitch (0.00 ~ 0.58 rad)
-    O6 [1] thumb_yaw   -> MuJoCo ctrl[0] rh_thumb_cmc_yaw   (0.00 ~ 1.36 rad)
-    O6 [2] index_flex  -> MuJoCo ctrl[2] rh_index_mcp_pitch (0.00 ~ 1.60 rad)
-    O6 [3] middle_flex -> MuJoCo ctrl[3] rh_middle_mcp_pitch(0.00 ~ 1.60 rad)
-    O6 [4] ring_flex   -> MuJoCo ctrl[4] rh_ring_mcp_pitch  (0.00 ~ 1.60 rad)
-    O6 [5] pinky_flex  -> MuJoCo ctrl[5] rh_pinky_mcp_pitch (0.00 ~ 1.60 rad)
+特色：
+    透過 MuJoCo MjSpec 動態替 O6 手掌加上 3 軸平移關節 (wrist_x, wrist_y, wrist_z)，
+    讓虛擬機械手可以像接在機械臂上一樣前後、左右、上下移動去抓取並「舉起」球或方塊！
 """
 
 from __future__ import annotations
@@ -22,7 +18,6 @@ from config.hand_config import JOINT_COUNT, SAFETY_LIMITS
 DEFAULT_SCENE_DIR = Path(__file__).resolve().parents[3] / "assets" / "mujoco_o6"
 DEFAULT_SCENE_FILE = "grasp_scene.xml"
 
-# MuJoCo 致動器最大彎曲弧度（對應 raw = 0；raw = 255 為 0.0 rad 張開）
 ACTUATOR_MAX_RAD: tuple[float, ...] = (
     1.36,  # ctrl[0]: thumb_yaw
     0.58,  # ctrl[1]: thumb_pitch (flex)
@@ -32,14 +27,20 @@ ACTUATOR_MAX_RAD: tuple[float, ...] = (
     1.60,  # ctrl[5]: pinky
 )
 
+WRIST_RANGES: dict[str, tuple[float, float]] = {
+    "x": (-0.15, 0.15),
+    "y": (-0.18, 0.18),
+    "z": (-0.02, 0.22),
+}
+
 
 class O6MuJoCoEnv:
-    """Linker Hand O6 MuJoCo 物理模擬環境。"""
+    """Linker Hand O6 MuJoCo 物理模擬環境（含 3 軸可移動手腕）。"""
 
-    PALM_BALL_POS = (0.052, 0.002, 0.092)
-    PALM_CUBE_POS = (0.052, 0.002, 0.088)
-    PARK_BALL_POS = (0.22, -0.08, 0.008)
-    PARK_CUBE_POS = (0.22, 0.08, 0.005)
+    PALM_BALL_POS = (0.044, 0.000, 0.084)
+    PALM_CUBE_POS = (0.044, 0.000, 0.078)
+    PARK_BALL_POS = (0.22, -0.08, 0.012)
+    PARK_CUBE_POS = (0.22, 0.08, 0.006)
 
     def __init__(
         self,
@@ -55,7 +56,33 @@ class O6MuJoCoEnv:
         prev_cwd = os.getcwd()
         try:
             os.chdir(self.scene_dir)
-            self.model = mujoco.MjModel.from_xml_path(self.scene_file)
+            spec = mujoco.MjSpec.from_file(self.scene_file)
+            hand_body = spec.body("rh_hand_base_link")
+
+            # 動態掛載 3 軸平移關節與位置致動器 (ctrl[6]=x, ctrl[7]=y, ctrl[8]=z)
+            for axis, name, rng in (
+                ([1.0, 0.0, 0.0], "wrist_x", list(WRIST_RANGES["x"])),
+                ([0.0, 1.0, 0.0], "wrist_y", list(WRIST_RANGES["y"])),
+                ([0.0, 0.0, 1.0], "wrist_z", list(WRIST_RANGES["z"])),
+            ):
+                hand_body.add_joint(
+                    name=name,
+                    type=mujoco.mjtJoint.mjJNT_SLIDE,
+                    axis=axis,
+                    range=rng,
+                    damping=25.0,
+                )
+                act = spec.add_actuator(
+                    name=f"{name}_drive",
+                    target=name,
+                    trntype=mujoco.mjtTrn.mjTRN_JOINT,
+                )
+                act.gainprm[0] = 800.0
+                act.biasprm[1] = -800.0
+                act.biasprm[2] = -55.0
+                act.biastype = mujoco.mjtBias.mjBIAS_AFFINE
+
+            self.model = spec.compile()
             self.data = mujoco.MjData(self.model)
         finally:
             os.chdir(prev_cwd)
@@ -65,6 +92,7 @@ class O6MuJoCoEnv:
         self._cube_qpos_adr = self._get_freejoint_qpos_adr("cube_freejoint")
         self._cube_qvel_adr = self._get_freejoint_qvel_adr("cube_freejoint")
         self.active_object = "ball"
+        self.set_wrist_pos(0.0, 0.0, 0.0)
         self.reset_object("ball")
 
     def _get_freejoint_qpos_adr(self, name: str) -> int:
@@ -81,7 +109,7 @@ class O6MuJoCoEnv:
         self.data.qvel[qvel_adr : qvel_adr + 6] = 0.0
 
     def reset_object(self, obj: str | None = None) -> None:
-        """將球或方塊重置到掌心正前方。"""
+        """將球或方塊重置到托柱上方（手掌歸回中心）。"""
         if obj is not None:
             self.active_object = obj
         if self.active_object == "cube":
@@ -92,8 +120,14 @@ class O6MuJoCoEnv:
             self._place_body(self._cube_qpos_adr, self._cube_qvel_adr, self.PARK_CUBE_POS)
         mujoco.mj_forward(self.model, self.data)
 
+    def set_wrist_pos(self, x: float, y: float, z: float) -> None:
+        """設定手掌 3D 目標位置（公尺）。"""
+        self.data.ctrl[6] = max(WRIST_RANGES["x"][0], min(WRIST_RANGES["x"][1], float(x)))
+        self.data.ctrl[7] = max(WRIST_RANGES["y"][0], min(WRIST_RANGES["y"][1], float(y)))
+        self.data.ctrl[8] = max(WRIST_RANGES["z"][0], min(WRIST_RANGES["z"][1], float(z)))
+
     def set_o6_angles(self, angles: Sequence[int]) -> None:
-        """輸入 O6 6 軸 raw 角度 (0~255)，更新 MuJoCo 6 顆致動器目標。"""
+        """輸入 O6 6 軸 raw 角度 (0~255)，更新 MuJoCo 6 顆手指致動器目標。"""
         if len(angles) != JOINT_COUNT:
             raise ValueError(f"需要 {JOINT_COUNT} 個關節角度，收到 {len(angles)} 個。")
 
@@ -102,8 +136,9 @@ class O6MuJoCoEnv:
             bend_ratio = (255.0 - clamped) / 255.0
             return bend_ratio * max_rad
 
-        # 注意：O6 [0]=thumb_flex, [1]=thumb_yaw；MuJoCo ctrl[0]=thumb_yaw, ctrl[1]=thumb_pitch
-        self.data.ctrl[0] = raw_to_rad(angles[1], ACTUATOR_MAX_RAD[0])
+        # O6 [0]=thumb_flex, [1]=thumb_yaw；MuJoCo ctrl[0]=thumb_yaw, ctrl[1]=thumb_pitch
+        yaw_ratio = max(0.0, min(1.0, (255.0 - max(0, min(255, int(angles[1])))) / 180.0))
+        self.data.ctrl[0] = yaw_ratio * ACTUATOR_MAX_RAD[0]
         self.data.ctrl[1] = raw_to_rad(angles[0], ACTUATOR_MAX_RAD[1])
         self.data.ctrl[2] = raw_to_rad(angles[2], ACTUATOR_MAX_RAD[2])
         self.data.ctrl[3] = raw_to_rad(angles[3], ACTUATOR_MAX_RAD[3])
