@@ -68,8 +68,7 @@ class TactileHeatmapApp:
         self.peaks: dict[str, int] = {key: 0 for key, _ in FINGERS}
 
         self.root.title("Linker Hand O6 五指即時觸覺熱力圖 (10x4 x 5)")
-        self.root.geometry("820x460")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
 
         self.canvases: dict[str, tk.Canvas] = {}
         self.rects: dict[str, list[int]] = {}
@@ -77,6 +76,13 @@ class TactileHeatmapApp:
         self.info_labels: dict[str, ttk.Label] = {}
 
         self._build_ui()
+        # 依 Windows DPI 縮放自動撐開到完整顯示五根手指，不再切到右邊
+        self.root.update_idletasks()
+        req_w = self.root.winfo_reqwidth() + 16
+        req_h = self.root.winfo_reqheight() + 12
+        self.root.geometry(f"{req_w}x{req_h}")
+        self.root.minsize(req_w, req_h)
+
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(self.POLL_MS, self._poll_loop)
 

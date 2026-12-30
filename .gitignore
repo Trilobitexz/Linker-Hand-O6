@@ -19,3 +19,7 @@ desktop.ini
 # Logs & temp data
 *.log
 *.tmp
+
+# Large binary 3D meshes and ML model weights (re-downloadable)
+assets/o6_right/
+assets/models/*.task

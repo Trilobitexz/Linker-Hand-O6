@@ -4,6 +4,19 @@
 
 ---
 
+## [v0.4.0] - 2026-12-30
+
+### 新增（Added）
+- **視覺感知層（`src/linker_o6/vision/hand_tracker.py`）**
+  - 整合 `OpenCV` + `MediaPipe HandLandmarker`，偵測人手 21 個關鍵點並以三維向量夾角映射為 O6 的 6 個關節角度（含 EMA 平滑濾波抗抖動）。
+- **視覺手勢即時模仿（`scripts/08_vision_teleop.py`）**
+  - 透過筆電鏡頭即時同步控制 Linker Hand O6 模仿人手動作，支援 `--dry-run` 預覽、`Space` 暫停/恢復、`H` 歸零與 `Q` 安全結束。
+
+### 修正（Fixed）
+- 修正 `04_interactive_sliders.py` 與 `06_tactile_heatmap_gui.py` 在 Windows 高 DPI 縮放下的視窗寬度，改為自動依內容尺寸撐開並開放自由縮放，完整顯示五根手指。
+
+---
+
 ## [v0.3.0] - 2026-12-30
 
 ### 新增（Added）

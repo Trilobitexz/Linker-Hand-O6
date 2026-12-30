@@ -40,8 +40,7 @@ class O6SliderApp:
         self.controller = O6Controller(driver)
 
         self.root.title("Linker Hand O6 互動式控制面板")
-        self.root.geometry("720x540")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
 
         initial_angles = self.driver.get_angles()
         self.vars: list[tk.IntVar] = [tk.IntVar(value=a) for a in initial_angles]
@@ -55,6 +54,12 @@ class O6SliderApp:
         self._build_ui()
         self._bind_keys()
         self._highlight_selected()
+
+        self.root.update_idletasks()
+        req_w = self.root.winfo_reqwidth() + 16
+        req_h = self.root.winfo_reqheight() + 12
+        self.root.geometry(f"{req_w}x{req_h}")
+        self.root.minsize(req_w, req_h)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(self.SEND_INTERVAL_MS, self._send_loop)

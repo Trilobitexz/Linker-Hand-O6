@@ -18,6 +18,8 @@ Linker-Hand-O6/
 │       │   └── o6_driver.py        #   唯一直接呼叫官方 linkerbot_hand SDK 的地方
 │       ├── control/                # 【中層：控制邏輯層】
 │       │   └── controller.py       #   安全夾限、歸零、單指移動、預設手勢控制
+│       ├── vision/                 # 【視覺感知層】
+│       │   └── hand_tracker.py     #   OpenCV + MediaPipe 21 點手部追蹤與 O6 角度映射
 │       └── utils/                  # 【工具層】未來放置日誌與數據記錄工具
 ├── scripts/                        # 【應用層：可直接執行的腳本】
 │   ├── 01_check_connection.py      #   步驟 1：連線檢查與讀取目前狀態（不移動）
@@ -26,7 +28,8 @@ Linker-Hand-O6/
 │   ├── 04_interactive_sliders.py   #   步驟 4：互動式滑桿與鍵盤微調面板（GUI）
 │   ├── 05_demo_smooth_motions.py   #   步驟 5：連續平滑軌跡（波浪手指/剪刀石頭布）
 │   ├── 06_tactile_heatmap_gui.py   #   步驟 6：五指 10x4 即時觸覺熱力圖（GUI）
-│   └── 07_gentle_grasp.py          #   步驟 7：觸覺自適應輕抓（接觸即停止加壓）
+│   ├── 07_gentle_grasp.py          #   步驟 7：觸覺自適應輕抓（接觸即停止加壓）
+│   └── 08_vision_teleop.py         #   步驟 8：鏡頭手勢即時模仿（OpenCV + MediaPipe）
 ├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
 ├── experiments/                    # 【階段二：性能基準量測與 CAN 分析】
 │   ├── 01_step_response.py         #   6 關節階躍響應（延遲、90% 到達時間、均速、誤差）
@@ -92,6 +95,11 @@ python -m pip install -r requirements.txt
    ```powershell
    python scripts/07_gentle_grasp.py
    ```
+8. **視覺手勢即時模仿（OpenCV + MediaPipe）**：
+   ```powershell
+   python scripts/08_vision_teleop.py
+   ```
+   - 支援 `--dry-run` 只開鏡頭預覽；視窗內按 `Space` 暫停/恢復同步、`H` 歸零、`Q` 安全結束。
 
 ### 4. 階段二基準量測（速度、延遲與 CAN 封包）
 1. **原生 CAN 封包擷取與協定解析（不移動手指）**：
