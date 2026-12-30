@@ -31,7 +31,8 @@ class O6SliderApp:
     """Linker Hand O6 即時滑桿與鍵盤控制介面。"""
 
     SEND_INTERVAL_MS = 50       # 每 50ms 最多下發一次 (20 Hz)
-    READBACK_INTERVAL_MS = 200  # 每 200ms 讀回一次實際角度與溫度
+    READBACK_INTERVAL_MS = 150  # 每 150ms 讀回一次實際角度與溫度
+    STALL_DIFF_THRESHOLD = 20   # 目標與實測誤差超過此值時提示可能干涉/受阻
 
     def __init__(self, root: tk.Tk, driver: O6Driver) -> None:
         self.root = root
@@ -39,12 +40,13 @@ class O6SliderApp:
         self.controller = O6Controller(driver)
 
         self.root.title("Linker Hand O6 互動式控制面板")
-        self.root.geometry("620x520")
+        self.root.geometry("720x540")
         self.root.resizable(False, False)
 
         initial_angles = self.driver.get_angles()
         self.vars: list[tk.IntVar] = [tk.IntVar(value=a) for a in initial_angles]
         self.actual_labels: list[ttk.Label] = []
+        self.diff_labels: list[ttk.Label] = []
         self.joint_name_labels: list[ttk.Label] = []
         self.selected_joint = 0
         self._dirty = False
@@ -100,6 +102,10 @@ class O6SliderApp:
             actual_lbl = ttk.Label(row, text="實測: ---", width=11, font=("Consolas", 10))
             actual_lbl.pack(side=tk.LEFT, padx=(8, 0))
             self.actual_labels.append(actual_lbl)
+
+            diff_lbl = ttk.Label(row, text="誤差:  0", width=14, font=("Consolas", 10))
+            diff_lbl.pack(side=tk.LEFT, padx=(6, 0))
+            self.diff_labels.append(diff_lbl)
 
         # 預設手勢區
         gestures_frame = ttk.LabelFrame(main, text="預設手勢（點選直接切換）", padding=10)
@@ -203,8 +209,20 @@ class O6SliderApp:
             return
         try:
             state = self.driver.read_state()
-            for lbl, actual in zip(self.actual_labels, state.angles):
+            stalled_joints: list[str] = []
+            for idx, (lbl, diff_lbl, actual) in enumerate(
+                zip(self.actual_labels, self.diff_labels, state.angles)
+            ):
+                target = self.vars[idx].get()
+                diff = actual - target
                 lbl.configure(text=f"實測: {actual:3d}")
+                if abs(diff) >= self.STALL_DIFF_THRESHOLD:
+                    diff_lbl.configure(text=f"誤差:{diff:+4d} ⚠受阻", foreground="#cc0000")
+                    stalled_joints.append(JOINT_NAMES[idx])
+                else:
+                    diff_lbl.configure(text=f"誤差:{diff:+4d}", foreground="#228833")
+            if stalled_joints:
+                self.status_var.set(f"⚠ 注意：以下關節未達目標（可能干涉/受阻）：{', '.join(stalled_joints)}")
             if state.temperatures is not None:
                 self.temp_var.set(f"馬達溫度 (°C): {state.temperatures}")
         except Exception as exc:
