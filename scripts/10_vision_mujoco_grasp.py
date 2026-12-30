@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import math
 import sys
 import time
@@ -35,6 +36,27 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from linker_o6.sim import O6MuJoCoEnv
 from linker_o6.vision import HandTracker
+
+
+class WindowsKeyPoller:
+    """直接讀取 Windows 實體按鍵（Virtual-Key），不受注音/中文輸入法或視窗焦點影響。"""
+
+    def __init__(self, vk_codes: dict[str, int]) -> None:
+        self._vk_codes = vk_codes
+        self._prev: dict[str, bool] = {name: False for name in vk_codes}
+        self._user32 = ctypes.windll.user32 if sys.platform == "win32" else None
+
+    def poll_pressed(self) -> set[str]:
+        """回傳這一幀『剛按下』的按鍵名稱集合（邊緣觸發，不連發）。"""
+        pressed: set[str] = set()
+        if self._user32 is None:
+            return pressed
+        for name, vk in self._vk_codes.items():
+            down = bool(self._user32.GetAsyncKeyState(vk) & 0x8000)
+            if down and not self._prev[name]:
+                pressed.add(name)
+            self._prev[name] = down
+        return pressed
 
 
 def open_camera(camera_index: int) -> cv2.VideoCapture:
@@ -66,9 +88,21 @@ def main() -> None:
     smooth_xyz = [0.0, 0.0, 0.0]
     prev_t = time.perf_counter()
     fps = 0.0
+    key_poller = WindowsKeyPoller(
+        {
+            "1": 0x31,
+            "2": 0x32,
+            "R": 0x52,
+            "M": 0x4D,
+            "G": 0x47,
+            "Q": 0x51,
+            "ESC": 0x1B,
+            "SPACE": 0x20,
+        }
+    )
 
-    print("MuJoCo 可移動手腕抓舉模擬已啟動！")
-    print("請在 OpenCV 視窗內按鍵：1=紅球, 2=藍方塊, R=重置, M=鎖定/解鎖手腕移動, G=一鍵抓握, Space=暫停, Q=離開。")
+    print("MuJoCo 可移動手腕抓舉模擬已啟動！（支援中文輸入法狀態直接按鍵）")
+    print("快捷鍵：1=紅球, 2=藍方塊, R=重置, M=鎖定/解鎖手腕, G=一鍵抓握, Space=暫停, Q/ESC=離開。")
 
     try:
         with (
@@ -141,28 +175,30 @@ def main() -> None:
                     cv2.LINE_AA,
                 )
                 cv2.imshow("O6 Vision -> MuJoCo Grasp", vis)
+                cv2.waitKey(1)
 
-                key = cv2.waitKey(1) & 0xFF
-                if key in (ord("q"), ord("Q"), 27):
+                pressed = key_poller.poll_pressed()
+                if "Q" in pressed or "ESC" in pressed:
                     break
-                elif key == ord(" "):
+                if "SPACE" in pressed:
                     sync_enabled = not sync_enabled
-                elif key in (ord("m"), ord("M")):
+                    print("同步控制：", "開啟" if sync_enabled else "暫停")
+                if "M" in pressed:
                     wrist_move_enabled = not wrist_move_enabled
                     print("手腕 3D 移動：", "開啟" if wrist_move_enabled else "鎖定")
-                elif key in (ord("r"), ord("R")):
+                if "R" in pressed:
                     smooth_xyz = [0.0, 0.0, 0.0]
                     env.set_wrist_pos(0.0, 0.0, 0.0)
                     env.reset_object()
                     print(f"已重置 {env.active_object} 與手腕位置！")
-                elif key in (ord("g"), ord("G")):
+                if "G" in pressed:
                     sync_enabled = False
                     env.set_o6_angles([85, 65, 95, 95, 95, 95])
                     print("已執行預設穩固包絡抓握（按 Space 恢復鏡頭同步）！")
-                elif key == ord("1"):
+                if "1" in pressed:
                     env.reset_object("ball")
                     print("切換至：紅球 (ball)")
-                elif key == ord("2"):
+                if "2" in pressed:
                     env.reset_object("cube")
                     print("切換至：藍方塊 (cube)")
     finally:
