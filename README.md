@@ -26,7 +26,10 @@ Linker-Hand-O6/
 │   ├── 04_interactive_sliders.py   #   步驟 4：互動式滑桿與鍵盤微調面板（GUI）
 │   └── 05_demo_smooth_motions.py   #   步驟 5：連續平滑軌跡（波浪手指/剪刀石頭布）
 ├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
-├── experiments/                    # 性能量測實驗數據
+├── experiments/                    # 【階段二：性能基準量測與 CAN 分析】
+│   ├── 01_step_response.py         #   6 關節階躍響應（延遲、90% 到達時間、均速、誤差）
+│   ├── 02_can_sniffer.py           #   原生 CAN 封包擷取、RTT 量測與 O6 Opcode 解析
+│   └── data/                       #   實驗輸出 CSV 數據（作為拆解前的 Baseline）
 ├── notes/                          # 專題進度筆記與研究紀錄
 ├── requirements.txt                # Python 套件依賴清單
 ├── pyproject.toml                  # 套件設定檔
@@ -77,6 +80,16 @@ python -m pip install -r requirements.txt
 5. **連續平滑軌跡展示（波浪手指 + 剪刀石頭布）**：
    ```powershell
    python scripts/05_demo_smooth_motions.py
+   ```
+
+### 4. 階段二基準量測（速度、延遲與 CAN 封包）
+1. **原生 CAN 封包擷取與協定解析（不移動手指）**：
+   ```powershell
+   python experiments/02_can_sniffer.py
+   ```
+2. **6 關節階躍響應量測（延遲、速度、穩態誤差，輸出 CSV）**：
+   ```powershell
+   python experiments/01_step_response.py
    ```
 
 ---
