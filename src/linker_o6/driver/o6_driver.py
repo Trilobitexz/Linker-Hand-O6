@@ -106,3 +106,10 @@ class O6Driver:
             raise ValueError(f"O6 需要 {JOINT_COUNT} 個關節角度，但收到 {len(angles)} 個。")
         hand = self._require_connected()
         hand.set_angles(list(angles))
+
+    def get_tactile(self) -> dict[str, list[int]]:
+        """讀取五指指尖的 10x4（每指 40 點）法向力 (fn) 觸覺陣列。"""
+        hand = self._require_connected()
+        finger_names = ("thumb", "index", "middle", "ring", "pinky")
+        raw = hand.get_force("fn", timeout=self.timeout_sec).fn.raw
+        return {name: list(points) for name, points in zip(finger_names, raw)}

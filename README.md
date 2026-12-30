@@ -33,6 +33,7 @@ Linker-Hand-O6/
 ├── notes/                          # 專題進度筆記與研究紀錄
 ├── requirements.txt                # Python 套件依賴清單
 ├── pyproject.toml                  # 套件設定檔
+├── CHANGELOG.md                    # 版本更新紀錄
 └── README.md
 ```
 

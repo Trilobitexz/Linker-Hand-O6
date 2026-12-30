@@ -1,0 +1,34 @@
+# 版本更新紀錄（Changelog）
+
+本文件記錄 **Linker Hand O6 專題研究** 專案的每一次重要版本更新，方便日後追蹤開發進度與對照實驗結果。
+
+---
+
+## [v0.2.0] - 2026-12-30
+
+### 新增（Added）
+- **階段二：基準量測與 CAN 協定工具**
+  - 新增 `src/linker_o6/utils/logger.py`：統一的 CSV 實驗數據記錄器（自動存入 `experiments/data/`）。
+  - 新增 `experiments/01_step_response.py`：6 關節階躍響應基準量測（計算延遲、90% 到達時間、均速、穩態誤差），並產出實機 Baseline 數據 `step_response_20261230_100043.csv`。
+  - 新增 `experiments/02_can_sniffer.py`：原生 `python-can` 封包擷取與 O6 Opcode 語意解析，確認右手 O6 CAN ID 為 `0x027`、往返延遲約 `1.5 ~ 1.7 ms`，並產出 `can_capture_20261230_100009.csv`。
+- **觸覺感測支援**
+  - 確認實機具備五指各 `10 × 4`（共 200 點）法向力（`fn`）觸覺陣列。
+  - 在 `O6Driver` 新增 `get_tactile()` 方法，方便上層讀取五指觸覺數據。
+- **互動式控制與平滑軌跡**
+  - 新增 `scripts/04_interactive_sliders.py`：Tkinter 滑桿與鍵盤微調面板，即時顯示目標值、實測回傳值、馬達溫度，以及目標／實測誤差過大時的 `⚠受阻` 干涉警告。
+  - 新增 `scripts/05_demo_smooth_motions.py`：正弦波浪手指與餘弦緩入緩出（ease-in-out）剪刀石頭布展示。
+  - 在 `O6Controller` 新增 `move_smooth()` 與 `perform_gesture_smooth()`；在 `config/hand_config.py` 新增 `scissors`、`rock`、`paper` 手勢。
+- **版本管理**
+  - 新增本文件 `CHANGELOG.md`，統一紀錄後續每次改動。
+
+### 修正（Fixed）
+- 修正 `O6Driver.read_state()`：O6 硬體不支援 `get_torques()` 與 `get_speeds()` 時改為安全回傳 `None`，避免讀取中斷。
+
+---
+
+## [v0.1.0] - 2026-12-29
+
+### 新增（Added）
+- 建立專案分層架構：`config/`（設定層）、`src/linker_o6/driver/`（底層驅動）、`src/linker_o6/control/`（中層控制）、`scripts/`（應用層腳本）。
+- 建立階段一基礎腳本：`01_check_connection.py`、`02_test_single_finger.py`、`03_demo_gestures.py`。
+- 建立 `README.md`、`requirements.txt`、`pyproject.toml` 與 `.gitignore`，完成 Windows Python 3.12 + PCAN-USB 驅動與 `linkerbot-hand 2.0.0` 環境驗證。
