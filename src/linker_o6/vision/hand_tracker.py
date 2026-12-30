@@ -1,17 +1,16 @@
-"""視覺感知層：使用 MediaPipe HandLandmarker 偵測人手 21 關鍵點並映射至 Linker Hand O6 6 軸角度。
+"""視覺感知層：低延遲 MediaPipe HandLandmarker 追蹤與 O6 6 軸角度映射。
 
-映射規則（與手離鏡頭遠近無關，採用三維向量夾角）：
-    [0] thumb_flex  : 大拇指彎曲（2-3-4 關節角與拇指尖到小指掌骨距離）
-    [1] thumb_yaw   : 大拇指對掌／張開角度（0-2 與 0-5 夾角）
-    [2] index_flex  : 食指彎曲（5-6-8 與 0-5-6 夾角）
-    [3] middle_flex : 中指彎曲（9-10-12 與 0-9-10 夾角）
-    [4] ring_flex   : 無名指彎曲（13-14-16 與 0-13-14 夾角）
-    [5] pinky_flex  : 小指彎曲（17-18-20 與 0-17-18 夾角）
+低延遲優化設計：
+    1. 使用 RunningMode.VIDEO（跨幀追蹤，免每幀重偵測）。
+    2. 推論前縮小畫面寬度至 320px，大幅降低 CPU 耗時。
+    3. 自適應濾波（Adaptive EMA）：快速動作時高響應（alpha=0.80），
+       靜止微抖時低通平滑（alpha=0.25）＋ 死區抑制，兼顧「跟手」與「不抖」。
 """
 
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,13 +23,12 @@ from mediapipe.tasks.python import vision as mp_vision
 
 from config.hand_config import JOINT_NAMES, SAFETY_LIMITS
 
-# MediaPipe 21 個手部關鍵點的骨架連線定義
 HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
-    (0, 1), (1, 2), (2, 3), (3, 4),        # 大拇指
-    (0, 5), (5, 6), (6, 7), (7, 8),        # 食指
-    (5, 9), (9, 10), (10, 11), (11, 12),   # 中指
-    (9, 13), (13, 14), (14, 15), (15, 16), # 無名指
-    (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),  # 小指與掌骨
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),
 )
 
 DEFAULT_MODEL_PATH = (
@@ -46,6 +44,7 @@ class HandTrackingResult:
     angles: list[int] | None
     landmarks: list[Any] | None
     handedness: str | None
+    infer_ms: float = 0.0
 
 
 def _angle_deg(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
@@ -70,12 +69,15 @@ def _map_range(val: float, in_min: float, in_max: float, out_min: float = 0.0, o
 
 
 class HandTracker:
-    """封裝 MediaPipe HandLandmarker 與 O6 6 軸角度平滑映射。"""
+    """低延遲 MediaPipe VIDEO 模式手部追蹤器。"""
 
     def __init__(
         self,
         model_path: Path | str = DEFAULT_MODEL_PATH,
-        ema_alpha: float = 0.35,
+        infer_width: int = 320,
+        min_alpha: float = 0.25,
+        max_alpha: float = 0.85,
+        deadband: float = 2.5,
     ) -> None:
         model_file = Path(model_path)
         if not model_file.exists():
@@ -84,19 +86,23 @@ class HandTracker:
                 "請確認 assets/models/hand_landmarker.task 已下載。"
             )
 
-        # 使用 model_asset_buffer 載入，避免 Windows 中文路徑導致 MediaPipe C++ 讀檔失敗
+        # 使用 model_asset_buffer 避免 Windows 中文路徑讀檔問題
         base_options = mp_python.BaseOptions(model_asset_buffer=model_file.read_bytes())
         options = mp_vision.HandLandmarkerOptions(
             base_options=base_options,
-            running_mode=mp_vision.RunningMode.IMAGE,
+            running_mode=mp_vision.RunningMode.VIDEO,
             num_hands=1,
-            min_hand_detection_confidence=0.6,
-            min_hand_presence_confidence=0.6,
-            min_tracking_confidence=0.6,
+            min_hand_detection_confidence=0.55,
+            min_hand_presence_confidence=0.55,
+            min_tracking_confidence=0.55,
         )
         self._landmarker = mp_vision.HandLandmarker.create_from_options(options)
-        self.ema_alpha = ema_alpha
+        self.infer_width = infer_width
+        self.min_alpha = min_alpha
+        self.max_alpha = max_alpha
+        self.deadband = deadband
         self._smoothed: list[float] | None = None
+        self._last_ts_ms: int = 0
 
     def close(self) -> None:
         self._landmarker.close()
@@ -108,19 +114,16 @@ class HandTracker:
         self.close()
 
     def _landmarks_to_o6_angles(self, landmarks: list[Any]) -> list[int]:
-        """將 MediaPipe 21 點座標換算為 O6 6 個關節角度（0=彎曲, 255=張開）。"""
+        """將 MediaPipe 21 點換算為 O6 6 個關節角度（0=彎曲, 255=張開）。"""
         pts = np.array([[lm.x, lm.y, lm.z] for lm in landmarks], dtype=np.float64)
 
-        # 四指（食、中、無名、小指）：用 PIP 夾角 + MCP 夾角平均，穩定度高
         def finger_openness(mcp: int, pip: int, dip: int, tip: int) -> int:
             ang1 = _angle_deg(pts[0], pts[mcp], pts[pip])
             ang2 = _angle_deg(pts[mcp], pts[pip], pts[dip])
             ang3 = _angle_deg(pts[pip], pts[dip], pts[tip])
             avg_ang = 0.25 * ang1 + 0.50 * ang2 + 0.25 * ang3
-            # 握拳約 70~85 度，全張開約 168~178 度
-            return _map_range(avg_ang, 80.0, 170.0, 30.0, 255.0)
+            return _map_range(avg_ang, 82.0, 168.0, 30.0, 255.0)
 
-        # 大拇指彎曲：結合 IP 夾角與拇指尖到小指掌骨(17)的歸一化距離
         thumb_ip_ang = _angle_deg(pts[2], pts[3], pts[4])
         palm_scale = float(np.linalg.norm(pts[0] - pts[9])) + 1e-6
         thumb_reach = float(np.linalg.norm(pts[4] - pts[17])) / palm_scale
@@ -128,25 +131,33 @@ class HandTracker:
         thumb_flex_b = _map_range(thumb_reach, 0.55, 1.35, 40.0, 255.0)
         thumb_flex = round(0.5 * thumb_flex_a + 0.5 * thumb_flex_b)
 
-        # 大拇指對掌 / 側擺：以拇指掌骨(0-2)與食指掌骨(0-5)夾角估算
         thumb_yaw_ang = _angle_deg(pts[2], pts[0], pts[5])
-        thumb_yaw = _map_range(thumb_yaw_ang, 18.0, 48.0, 90.0, 255.0)
+        thumb_yaw = _map_range(thumb_yaw_ang, 18.0, 48.0, 95.0, 255.0)
 
         raw = [
             thumb_flex,
             thumb_yaw,
-            finger_openness(5, 6, 7, 8),     # index
-            finger_openness(9, 10, 11, 12),  # middle
-            finger_openness(13, 14, 15, 16), # ring
-            finger_openness(17, 18, 19, 20), # pinky
+            finger_openness(5, 6, 7, 8),
+            finger_openness(9, 10, 11, 12),
+            finger_openness(13, 14, 15, 16),
+            finger_openness(17, 18, 19, 20),
         ]
 
-        # EMA 低通濾波，避免鏡頭抖動讓機械手抽動
+        # 自適應濾波：動作快時 alpha 自動拉高（零拖尾），靜止微抖時自動壓低
         if self._smoothed is None:
             self._smoothed = [float(v) for v in raw]
         else:
-            a = self.ema_alpha
-            self._smoothed = [a * r + (1.0 - a) * s for r, s in zip(raw, self._smoothed)]
+            next_vals: list[float] = []
+            for r, s in zip(raw, self._smoothed):
+                diff = abs(r - s)
+                if diff < self.deadband:
+                    next_vals.append(s)
+                else:
+                    # 變化 3~40 之間線性把 alpha 從 min_alpha 拉升到 max_alpha
+                    t = min(1.0, (diff - self.deadband) / 35.0)
+                    alpha = self.min_alpha + t * (self.max_alpha - self.min_alpha)
+                    next_vals.append(alpha * r + (1.0 - alpha) * s)
+            self._smoothed = next_vals
 
         return [
             max(SAFETY_LIMITS.min_angle, min(SAFETY_LIMITS.max_angle, round(v)))
@@ -154,13 +165,36 @@ class HandTracker:
         ]
 
     def process_bgr(self, frame_bgr: np.ndarray) -> HandTrackingResult:
-        """輸入 OpenCV BGR 畫面，回傳追蹤結果與 O6 角度。"""
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        """輸入 OpenCV BGR 畫面，以 VIDEO 模式低延遲推論並回傳 O6 角度。"""
+        t0 = time.perf_counter()
+
+        # 縮小推論影像尺寸以加速 CPU 運算（歸一化座標不受尺寸影響）
+        h, w = frame_bgr.shape[:2]
+        if w > self.infer_width:
+            scale = self.infer_width / float(w)
+            small = cv2.resize(frame_bgr, (self.infer_width, int(h * scale)), interpolation=cv2.INTER_LINEAR)
+        else:
+            small = frame_bgr
+
+        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        result = self._landmarker.detect(mp_image)
+
+        ts_ms = int(time.perf_counter() * 1000.0)
+        if ts_ms <= self._last_ts_ms:
+            ts_ms = self._last_ts_ms + 1
+        self._last_ts_ms = ts_ms
+
+        result = self._landmarker.detect_for_video(mp_image, ts_ms)
+        infer_ms = (time.perf_counter() - t0) * 1000.0
 
         if not result.hand_landmarks:
-            return HandTrackingResult(detected=False, angles=None, landmarks=None, handedness=None)
+            return HandTrackingResult(
+                detected=False,
+                angles=None,
+                landmarks=None,
+                handedness=None,
+                infer_ms=infer_ms,
+            )
 
         landmarks = result.hand_landmarks[0]
         handedness = (
@@ -174,6 +208,7 @@ class HandTracker:
             angles=angles,
             landmarks=landmarks,
             handedness=handedness,
+            infer_ms=infer_ms,
         )
 
     @staticmethod
@@ -182,8 +217,9 @@ class HandTracker:
         result: HandTrackingResult,
         sync_enabled: bool,
         dry_run: bool,
+        fps: float = 0.0,
     ) -> np.ndarray:
-        """在 OpenCV 畫面上繪製手部骨架與 6 關節即時角度條。"""
+        """在 OpenCV 畫面上繪製手部骨架、即時 FPS、推論耗時與 6 關節角度條。"""
         h, w = frame_bgr.shape[:2]
 
         if result.detected and result.landmarks is not None:
@@ -194,9 +230,8 @@ class HandTracker:
                 color = (0, 120, 255) if idx in (4, 8, 12, 16, 20) else (255, 255, 255)
                 cv2.circle(frame_bgr, (x, y), 4, color, -1)
 
-        # 左上角半透明資訊欄
         overlay = frame_bgr.copy()
-        cv2.rectangle(overlay, (10, 10), (265, 215), (20, 24, 34), -1)
+        cv2.rectangle(overlay, (10, 10), (275, 236), (20, 24, 34), -1)
         cv2.addWeighted(overlay, 0.72, frame_bgr, 0.28, 0, frame_bgr)
 
         if dry_run:
@@ -209,17 +244,27 @@ class HandTracker:
             mode_text = "SYNC: PAUSED [Space=Resume]"
             mode_color = (80, 180, 255)
 
-        cv2.putText(frame_bgr, mode_text, (20, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.5, mode_color, 1, cv2.LINE_AA)
+        cv2.putText(frame_bgr, mode_text, (20, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.48, mode_color, 1, cv2.LINE_AA)
+        cv2.putText(
+            frame_bgr,
+            f"FPS: {fps:4.1f} | Infer: {result.infer_ms:4.1f} ms",
+            (20, 52),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (180, 220, 255),
+            1,
+            cv2.LINE_AA,
+        )
 
         angles = result.angles if result.angles is not None else [0] * 6
         for idx, (name, val) in enumerate(zip(JOINT_NAMES, angles)):
-            y = 62 + idx * 24
+            y = 78 + idx * 24
             cv2.putText(frame_bgr, f"{idx}:{name[:9]:<9}", (20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1)
-            bar_x = 132
-            bar_w = int((val / 255.0) * 85)
-            cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + 85, y + 2), (60, 65, 80), -1)
+            bar_x = 136
+            bar_w = int((val / 255.0) * 88)
+            cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + 88, y + 2), (60, 65, 80), -1)
             cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + bar_w, y + 2), (0, 210, 255), -1)
-            cv2.putText(frame_bgr, f"{val:3d}", (224, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+            cv2.putText(frame_bgr, f"{val:3d}", (232, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
 
         cv2.putText(
             frame_bgr,

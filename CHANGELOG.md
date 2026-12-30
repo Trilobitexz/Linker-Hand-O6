@@ -4,6 +4,17 @@
 
 ---
 
+## [v0.4.1] - 2026-12-30
+
+### 優化（Changed）
+- **視覺手勢同步低延遲優化（`hand_tracker.py` & `08_vision_teleop.py`）**
+  - MediaPipe 改為 `RunningMode.VIDEO` 跨幀追蹤，並將推論影像縮放至寬 `320 px`，大幅縮短單幀推論耗時。
+  - Windows 鏡頭改採 `CAP_DSHOW` 後端 + `640×480` + `BUFFERSIZE=1`，消除鏡頭緩衝積壓延遲。
+  - 改用自適應濾波（Adaptive EMA + 死區抑制）：快速揮動時 `alpha` 自動拉高至 `0.85` 減少拖尾，靜止時維持平穩不抖動。
+  - CAN 同步頻率提升至 `50 Hz` 且只在角度有變化時下發，畫面左上角同步顯示即時 `FPS` 與 `Infer (ms)`。
+
+---
+
 ## [v0.4.0] - 2026-12-30
 
 ### 新增（Added）
