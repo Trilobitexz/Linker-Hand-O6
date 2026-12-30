@@ -4,6 +4,17 @@
 
 ---
 
+## [v0.8.0] - 2026-12-30
+
+### 新增（Added）
+- **專題簡報高清出圖工具（`experiments/04_plot_reports.py`）**
+  - 自動讀取最新基準測試 CSV，產出 3 張 300 DPI 繁體中文論文級圖表至 `docs/figures/`：
+    - `01_step_response_6joints.png`：六關節閉合階躍響應曲線與大拇指 vs 四指均速對比。
+    - `02_latency_breakdown.png`：76.4 ms 折返延遲來源拆解（CAN RTT / 機械背隙 / 內部啟動）與同向／反向對比。
+    - `03_speed_vs_latency.png`：不同速度檔位（`255 / 180 / 120`）之均速與啟動延遲雙軸對比。
+
+---
+
 ## [v0.7.0] - 2026-12-30
 
 ### 新增（Added）

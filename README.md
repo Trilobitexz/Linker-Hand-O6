@@ -36,10 +36,12 @@ Linker-Hand-O6/
 │   ├── 09_mujoco_viewer.py         #   步驟 9：MuJoCo 3D 物理模擬視窗（虛擬 O6）
 │   ├── 10_vision_mujoco_grasp.py   #   步驟 10：鏡頭手勢即時控制 MuJoCo 虛擬 O6 抓物
 │   └── 11_anti_slip_grasp.py       #   步驟 11：觸覺防滑抓取（壓力重心滑動偵測補力）
-├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
+├── docs/                           # 官方規格書、接線圖、高清簡報圖表 (figures/)
 ├── experiments/                    # 【階段二：性能基準量測與 CAN 分析】
 │   ├── 01_step_response.py         #   6 關節階躍響應（延遲、90% 到達時間、均速、誤差）
 │   ├── 02_can_sniffer.py           #   原生 CAN 封包擷取、RTT 量測與 O6 Opcode 解析
+│   ├── 03_latency_breakdown.py     #   韌體速度參數與機械背隙延遲拆解實驗
+│   ├── 04_plot_reports.py          #   自動產出 300 DPI 簡報圖表至 docs/figures/
 │   └── data/                       #   實驗輸出 CSV 數據（作為拆解前的 Baseline）
 ├── notes/                          # 專題進度筆記與研究紀錄
 ├── requirements.txt                # Python 套件依賴清單
