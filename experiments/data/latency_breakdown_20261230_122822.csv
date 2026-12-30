@@ -1,0 +1,16 @@
+experiment,condition,trial,start,target,latency_ms,rise_90_ms,speed_ups
+exp_A_firmware,speed_255_max,1,250,100,64.42,687.79,216.56
+exp_A_firmware,speed_255_max,2,250,100,62.99,681.58,218.24
+exp_A_firmware,speed_255_max,3,250,100,65.50,704.27,211.35
+exp_A_firmware,speed_180_high,1,250,100,17.16,909.08,141.27
+exp_A_firmware,speed_180_high,2,250,100,20.06,890.29,144.79
+exp_A_firmware,speed_180_high,3,250,100,30.11,916.23,144.22
+exp_A_firmware,speed_120_mid,1,250,100,30.84,885.69,98.96
+exp_A_firmware,speed_120_mid,2,250,100,31.22,917.12,98.54
+exp_A_firmware,speed_120_mid,3,250,100,18.10,889.21,98.15
+exp_B_backlash,same_direction_close,1,180,100,55.23,395.92,211.33
+exp_B_backlash,reverse_direction_open,1,100,180,71.57,393.13,223.90
+exp_B_backlash,same_direction_close,2,180,100,74.58,413.28,212.58
+exp_B_backlash,reverse_direction_open,2,100,180,87.31,409.15,223.71
+exp_B_backlash,same_direction_close,3,180,100,67.21,406.89,211.97
+exp_B_backlash,reverse_direction_open,3,100,180,70.33,393.91,222.52

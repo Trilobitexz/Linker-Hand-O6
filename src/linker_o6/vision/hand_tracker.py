@@ -78,6 +78,8 @@ class HandTracker:
         min_alpha: float = 0.25,
         max_alpha: float = 0.85,
         deadband: float = 2.5,
+        lead_sec: float = 0.065,
+        max_lead_offset: float = 45.0,
     ) -> None:
         model_file = Path(model_path)
         if not model_file.exists():
@@ -101,7 +103,12 @@ class HandTracker:
         self.min_alpha = min_alpha
         self.max_alpha = max_alpha
         self.deadband = deadband
+        self.lead_sec = lead_sec
+        self.max_lead_offset = max_lead_offset
+        self.lead_enabled = lead_sec > 0.0
         self._smoothed: list[float] | None = None
+        self._vel: list[float] = [0.0] * 6
+        self._last_filter_t: float | None = None
         self._last_ts_ms: int = 0
 
     def close(self) -> None:
@@ -144,24 +151,44 @@ class HandTracker:
         ]
 
         # 自適應濾波：動作快時 alpha 自動拉高（零拖尾），靜止微抖時自動壓低
+        now = time.perf_counter()
         if self._smoothed is None:
             self._smoothed = [float(v) for v in raw]
+            self._vel = [0.0] * 6
+            self._last_filter_t = now
         else:
+            prev = list(self._smoothed)
             next_vals: list[float] = []
-            for r, s in zip(raw, self._smoothed):
+            for r, s in zip(raw, prev):
                 diff = abs(r - s)
                 if diff < self.deadband:
                     next_vals.append(s)
                 else:
-                    # 變化 3~40 之間線性把 alpha 從 min_alpha 拉升到 max_alpha
                     t = min(1.0, (diff - self.deadband) / 35.0)
                     alpha = self.min_alpha + t * (self.max_alpha - self.min_alpha)
                     next_vals.append(alpha * r + (1.0 - alpha) * s)
             self._smoothed = next_vals
 
+            # 估算各關節角速度（低通濾波避免微分雜訊）
+            dt = max(1e-3, now - (self._last_filter_t or now))
+            self._last_filter_t = now
+            self._vel = [
+                0.5 * ((cur - old) / dt) + 0.5 * v_old
+                for cur, old, v_old in zip(self._smoothed, prev, self._vel)
+            ]
+
+        # 預測前饋補償（Lead Compensation）：抵銷 O6 硬體約 65ms 反應延遲
+        output_vals: list[float] = []
+        for pos, vel in zip(self._smoothed, self._vel):
+            if self.lead_enabled and self.lead_sec > 0.0:
+                lead_offset = max(-self.max_lead_offset, min(self.max_lead_offset, vel * self.lead_sec))
+                output_vals.append(pos + lead_offset)
+            else:
+                output_vals.append(pos)
+
         return [
             max(SAFETY_LIMITS.min_angle, min(SAFETY_LIMITS.max_angle, round(v)))
-            for v in self._smoothed
+            for v in output_vals
         ]
 
     def process_bgr(self, frame_bgr: np.ndarray) -> HandTrackingResult:
@@ -218,8 +245,9 @@ class HandTracker:
         sync_enabled: bool,
         dry_run: bool,
         fps: float = 0.0,
+        lead_ms: float = 0.0,
     ) -> np.ndarray:
-        """在 OpenCV 畫面上繪製手部骨架、即時 FPS、推論耗時與 6 關節角度條。"""
+        """在 OpenCV 畫面上繪製手部骨架、即時 FPS、推論耗時、預測補償與 6 關節角度條。"""
         h, w = frame_bgr.shape[:2]
 
         if result.detected and result.landmarks is not None:
@@ -231,7 +259,7 @@ class HandTracker:
                 cv2.circle(frame_bgr, (x, y), 4, color, -1)
 
         overlay = frame_bgr.copy()
-        cv2.rectangle(overlay, (10, 10), (275, 236), (20, 24, 34), -1)
+        cv2.rectangle(overlay, (10, 10), (285, 256), (20, 24, 34), -1)
         cv2.addWeighted(overlay, 0.72, frame_bgr, 0.28, 0, frame_bgr)
 
         if dry_run:
@@ -255,23 +283,26 @@ class HandTracker:
             1,
             cv2.LINE_AA,
         )
+        lead_text = f"LEAD COMP: ON ({lead_ms:.0f} ms) [L]" if lead_ms > 0 else "LEAD COMP: OFF [L]"
+        lead_color = (100, 255, 200) if lead_ms > 0 else (160, 160, 175)
+        cv2.putText(frame_bgr, lead_text, (20, 72), cv2.FONT_HERSHEY_SIMPLEX, 0.44, lead_color, 1, cv2.LINE_AA)
 
         angles = result.angles if result.angles is not None else [0] * 6
         for idx, (name, val) in enumerate(zip(JOINT_NAMES, angles)):
-            y = 78 + idx * 24
+            y = 98 + idx * 24
             cv2.putText(frame_bgr, f"{idx}:{name[:9]:<9}", (20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1)
             bar_x = 136
-            bar_w = int((val / 255.0) * 88)
-            cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + 88, y + 2), (60, 65, 80), -1)
+            bar_w = int((val / 255.0) * 92)
+            cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + 92, y + 2), (60, 65, 80), -1)
             cv2.rectangle(frame_bgr, (bar_x, y - 10), (bar_x + bar_w, y + 2), (0, 210, 255), -1)
-            cv2.putText(frame_bgr, f"{val:3d}", (232, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+            cv2.putText(frame_bgr, f"{val:3d}", (236, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
 
         cv2.putText(
             frame_bgr,
-            "[Space] Sync  [H] Open  [Q] Quit",
+            "[Space] Sync  [L] Lead  [H] Open  [Q] Quit",
             (10, h - 14),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
+            0.50,
             (240, 240, 240),
             1,
             cv2.LINE_AA,

@@ -107,6 +107,20 @@ class O6Driver:
         hand = self._require_connected()
         hand.set_angles(list(angles))
 
+    def set_speeds(self, speeds: Sequence[int]) -> None:
+        """設定 6 個關節速度參數 (0~255；0 通常為原廠預設最大速度)。"""
+        if len(speeds) != JOINT_COUNT:
+            raise ValueError(f"O6 需要 {JOINT_COUNT} 個速度數值，但收到 {len(speeds)} 個。")
+        hand = self._require_connected()
+        hand.set_speeds(list(speeds))
+
+    def set_accelerations(self, accelerations: Sequence[int]) -> None:
+        """設定 6 個關節加速度參數 (0~255；0 通常為原廠預設值)。"""
+        if len(accelerations) != JOINT_COUNT:
+            raise ValueError(f"O6 需要 {JOINT_COUNT} 個加速度數值，但收到 {len(accelerations)} 個。")
+        hand = self._require_connected()
+        hand.set_accelerations(list(accelerations))
+
     def get_tactile(self) -> dict[str, list[int]]:
         """讀取五指指尖的 10x4（每指 40 點）法向力 (fn) 觸覺陣列。"""
         hand = self._require_connected()

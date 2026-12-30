@@ -1,0 +1,13 @@
+experiment,condition,trial,start,target,latency_ms,rise_90_ms,speed_ups
+exp_A_firmware,default_0_0,1,250,100,,,
+exp_A_firmware,default_0_0,2,250,100,,,
+exp_A_firmware,default_0_0,3,250,100,,,
+exp_A_firmware,mid_120_120,1,250,100,23.39,,
+exp_A_firmware,mid_120_120,2,250,100,25.58,,
+exp_A_firmware,mid_120_120,3,250,100,3.34,257.28,92.15
+exp_B_backlash,same_direction_close,1,180,100,,,
+exp_B_backlash,reverse_direction_open,1,100,180,,,
+exp_B_backlash,same_direction_close,2,180,100,,,
+exp_B_backlash,reverse_direction_open,2,100,180,,,
+exp_B_backlash,same_direction_close,3,180,100,,,
+exp_B_backlash,reverse_direction_open,3,100,180,,,

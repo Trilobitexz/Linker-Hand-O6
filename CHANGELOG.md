@@ -4,6 +4,19 @@
 
 ---
 
+## [v0.5.0] - 2026-12-30
+
+### 新增（Added）
+- **延遲來源拆解實驗（`experiments/03_latency_breakdown.py`）**
+  - 在 `O6Driver` 新增 `set_speeds()` 與 `set_accelerations()` 方法。
+  - 完成食指（`joint 2`）韌體速度參數與背隙分離實測，量化出 **CAN 通訊 ~1.6 ms、機械背隙 ~10.7 ms、內部啟動/排程 ~64 ms**（`speed=255`）。
+- **視覺預測前饋補償（Lead Compensation）**
+  - 在 `HandTracker` 加入角速度估算與 65 ms 預測前饋補償（含 ±45 過衝夾限），於 `08_vision_teleop.py` 新增 **`L`** 快捷鍵可即時開關對比手感。
+- **專題研究筆記**
+  - 新增 `notes/research_plan_latency_optimization.md`，整理完整 Baseline 數據、延遲拆解結果與後續軟硬體優化方向，方便與教授討論。
+
+---
+
 ## [v0.4.1] - 2026-12-30
 
 ### 優化（Changed）

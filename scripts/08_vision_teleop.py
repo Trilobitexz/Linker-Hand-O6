@@ -53,6 +53,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Linker Hand O6 低延遲視覺手勢即時模仿")
     parser.add_argument("--camera", type=int, default=0, help="攝影機編號（筆電內建鏡頭通常為 0）")
     parser.add_argument("--rate", type=float, default=50.0, help="下發給機械手的最大頻率 Hz（預設 50）")
+    parser.add_argument("--lead-ms", type=float, default=65.0, help="速度前饋預測補償時間 ms（預設 65，0 為關閉）")
     parser.add_argument("--dry-run", action="store_true", help="僅開啟鏡頭與骨架預覽，不連線機械手")
     args = parser.parse_args()
 
@@ -74,10 +75,10 @@ def main() -> None:
     prev_frame_t = time.perf_counter()
     fps = 0.0
 
-    print("低延遲視覺手勢同步已啟動！按 Space 暫停/恢復，按 H 歸零，按 Q 或 ESC 結束。")
+    print("低延遲視覺手勢同步已啟動！按 Space 暫停/恢復，按 L 開關預測補償，按 H 歸零，按 Q 或 ESC 結束。")
 
     try:
-        with HandTracker() as tracker:
+        with HandTracker(lead_sec=args.lead_ms / 1000.0) as tracker:
             while True:
                 ok, frame = cap.read()
                 if not ok:
@@ -105,12 +106,14 @@ def main() -> None:
                     last_send_t = now
                     last_sent_angles = list(result.angles)
 
+                active_lead_ms = (tracker.lead_sec * 1000.0) if tracker.lead_enabled else 0.0
                 vis = tracker.draw_overlay(
                     frame,
                     result,
                     sync_enabled=sync_enabled,
                     dry_run=args.dry_run,
                     fps=fps,
+                    lead_ms=active_lead_ms,
                 )
                 cv2.imshow("Linker Hand O6 - Vision Teleop", vis)
 
@@ -120,6 +123,9 @@ def main() -> None:
                 elif key == ord(" "):
                     sync_enabled = not sync_enabled
                     print("同步控制：", "開啟" if sync_enabled else "暫停")
+                elif key in (ord("l"), ord("L")):
+                    tracker.lead_enabled = not tracker.lead_enabled
+                    print("預測前饋補償：", f"開啟 ({args.lead_ms:.0f} ms)" if tracker.lead_enabled else "關閉")
                 elif key in (ord("h"), ord("H")) and controller is not None:
                     controller.home()
                     last_sent_angles = None
