@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import math
+import time
 from typing import Sequence
 
 from config.hand_config import JOINT_COUNT, PRESET_GESTURES, SAFETY_LIMITS
@@ -49,3 +51,59 @@ class O6Controller:
     def home(self) -> list[int]:
         """回到安全歸零姿態（五指張開）。"""
         return self.perform_gesture("open")
+
+    def move_smooth(
+        self,
+        target_angles: Sequence[int],
+        duration_sec: float = 1.0,
+        rate_hz: float = 30.0,
+        start_angles: Sequence[int] | None = None,
+    ) -> list[int]:
+        """使用餘弦緩入緩出（ease-in-out）平滑移動到目標角度。
+
+        Args:
+            target_angles: 6 個關節的目標角度 (0~255)。
+            duration_sec: 總移動時間（秒），越長越慢越平順。
+            rate_hz: 插值更新頻率（Hz）。
+            start_angles: 起始角度；若省略則自動從機械手讀取目前角度。
+        """
+        if len(target_angles) != JOINT_COUNT:
+            raise ValueError(f"需要 {JOINT_COUNT} 個關節角度，但收到 {len(target_angles)} 個。")
+
+        target = [self._clamp(a) for a in target_angles]
+        start = (
+            [self._clamp(a) for a in start_angles]
+            if start_angles is not None
+            else self.driver.get_angles()
+        )
+
+        if duration_sec <= 0:
+            return self.move_all(target)
+
+        steps = max(1, int(duration_sec * rate_hz))
+        dt = duration_sec / steps
+        for step in range(1, steps + 1):
+            t = step / steps
+            # Cosine ease-in-out: 起步與煞車都柔和，避免急衝
+            alpha = 0.5 * (1.0 - math.cos(math.pi * t))
+            interp = [round(s + (e - s) * alpha) for s, e in zip(start, target)]
+            self.move_all(interp)
+            time.sleep(dt)
+
+        return target
+
+    def perform_gesture_smooth(
+        self,
+        gesture_name: str,
+        duration_sec: float = 0.8,
+        rate_hz: float = 30.0,
+    ) -> list[int]:
+        """以平滑軌跡執行預設手勢。"""
+        if gesture_name not in PRESET_GESTURES:
+            available = ", ".join(PRESET_GESTURES.keys())
+            raise ValueError(f"未知手勢 '{gesture_name}'，可用手勢：{available}")
+        return self.move_smooth(
+            PRESET_GESTURES[gesture_name],
+            duration_sec=duration_sec,
+            rate_hz=rate_hz,
+        )

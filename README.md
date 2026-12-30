@@ -22,7 +22,9 @@ Linker-Hand-O6/
 ├── scripts/                        # 【應用層：可直接執行的腳本】
 │   ├── 01_check_connection.py      #   步驟 1：連線檢查與讀取目前狀態（不移動）
 │   ├── 02_test_single_finger.py    #   步驟 2：逐一測試單一關節編號與方向
-│   └── 03_demo_gestures.py         #   步驟 3：預設手勢展示（張開/半握/捏取/握拳）
+│   ├── 03_demo_gestures.py         #   步驟 3：預設手勢展示（張開/半握/捏取/握拳）
+│   ├── 04_interactive_sliders.py   #   步驟 4：互動式滑桿與鍵盤微調面板（GUI）
+│   └── 05_demo_smooth_motions.py   #   步驟 5：連續平滑軌跡（波浪手指/剪刀石頭布）
 ├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
 ├── experiments/                    # 性能量測實驗數據
 ├── notes/                          # 專題進度筆記與研究紀錄
@@ -66,6 +68,15 @@ python -m pip install -r requirements.txt
 3. **基本手勢展示**：
    ```powershell
    python scripts/03_demo_gestures.py
+   ```
+4. **互動式滑桿與鍵盤控制面板（即時調參與微調手勢）**：
+   ```powershell
+   python scripts/04_interactive_sliders.py
+   ```
+   - 支援滑桿拖曳、點選預設手勢、鍵盤 `1`~`6` 選關節 + 方向鍵微調、`Space` 歸零、`C` 複製目前角度。
+5. **連續平滑軌跡展示（波浪手指 + 剪刀石頭布）**：
+   ```powershell
+   python scripts/05_demo_smooth_motions.py
    ```
 
 ---
