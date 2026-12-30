@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
 
 DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parents[3] / "assets" / "models" / "hand_landmarker.task"
+)
+DEFAULT_CALIBRATION_PATH = (
+    Path(__file__).resolve().parents[3] / "config" / "vision_calibration.json"
 )
 
 
@@ -110,6 +114,59 @@ class HandTracker:
         self._vel: list[float] = [0.0] * 6
         self._last_filter_t: float | None = None
         self._last_ts_ms: int = 0
+        self._last_raw_features: list[float] | None = None
+        self._cal_open: list[float] | None = None
+        self._cal_fist: list[float] | None = None
+        self.calibration_path = DEFAULT_CALIBRATION_PATH
+        self.load_calibration()
+
+    def load_calibration(self) -> bool:
+        """若存在個人手形校準檔則自動載入。"""
+        if not self.calibration_path.exists():
+            return False
+        try:
+            data = json.loads(self.calibration_path.read_text(encoding="utf-8"))
+            if len(data.get("open", [])) == 6 and len(data.get("fist", [])) == 6:
+                self._cal_open = [float(x) for x in data["open"]]
+                self._cal_fist = [float(x) for x in data["fist"]]
+                return True
+        except Exception:
+            pass
+        return False
+
+    def save_calibration(self) -> None:
+        """將目前的個人張開／握拳校準數值存檔。"""
+        if self._cal_open is None or self._cal_fist is None:
+            return
+        self.calibration_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"open": self._cal_open, "fist": self._cal_fist}
+        self.calibration_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def capture_calibration_open(self) -> bool:
+        """記錄目前畫面中的『全張開』手形特徵。"""
+        if self._last_raw_features is None:
+            return False
+        self._cal_open = list(self._last_raw_features)
+        return True
+
+    def capture_calibration_fist(self) -> bool:
+        """記錄目前畫面中的『握拳』手形特徵並自動存檔。"""
+        if self._last_raw_features is None:
+            return False
+        self._cal_fist = list(self._last_raw_features)
+        self.save_calibration()
+        return True
+
+    def clear_calibration(self) -> None:
+        """清除個人校準，回到預設通用映射。"""
+        self._cal_open = None
+        self._cal_fist = None
+        if self.calibration_path.exists():
+            self.calibration_path.unlink()
+
+    @property
+    def is_calibrated(self) -> bool:
+        return self._cal_open is not None and self._cal_fist is not None
 
     def close(self) -> None:
         self._landmarker.close()
@@ -124,31 +181,46 @@ class HandTracker:
         """將 MediaPipe 21 點換算為 O6 6 個關節角度（0=彎曲, 255=張開）。"""
         pts = np.array([[lm.x, lm.y, lm.z] for lm in landmarks], dtype=np.float64)
 
-        def finger_openness(mcp: int, pip: int, dip: int, tip: int) -> int:
+        def finger_avg_angle(mcp: int, pip: int, dip: int, tip: int) -> float:
             ang1 = _angle_deg(pts[0], pts[mcp], pts[pip])
             ang2 = _angle_deg(pts[mcp], pts[pip], pts[dip])
             ang3 = _angle_deg(pts[pip], pts[dip], pts[tip])
-            avg_ang = 0.25 * ang1 + 0.50 * ang2 + 0.25 * ang3
-            return _map_range(avg_ang, 82.0, 168.0, 30.0, 255.0)
+            return 0.25 * ang1 + 0.50 * ang2 + 0.25 * ang3
 
         thumb_ip_ang = _angle_deg(pts[2], pts[3], pts[4])
         palm_scale = float(np.linalg.norm(pts[0] - pts[9])) + 1e-6
         thumb_reach = float(np.linalg.norm(pts[4] - pts[17])) / palm_scale
-        thumb_flex_a = _map_range(thumb_ip_ang, 115.0, 172.0, 40.0, 255.0)
-        thumb_flex_b = _map_range(thumb_reach, 0.55, 1.35, 40.0, 255.0)
-        thumb_flex = round(0.5 * thumb_flex_a + 0.5 * thumb_flex_b)
-
+        thumb_flex_feat = 0.5 * thumb_ip_ang + 0.5 * (thumb_reach * 100.0)
         thumb_yaw_ang = _angle_deg(pts[2], pts[0], pts[5])
-        thumb_yaw = _map_range(thumb_yaw_ang, 18.0, 48.0, 95.0, 255.0)
 
-        raw = [
-            thumb_flex,
-            thumb_yaw,
-            finger_openness(5, 6, 7, 8),
-            finger_openness(9, 10, 11, 12),
-            finger_openness(13, 14, 15, 16),
-            finger_openness(17, 18, 19, 20),
+        features = [
+            thumb_flex_feat,
+            thumb_yaw_ang,
+            finger_avg_angle(5, 6, 7, 8),
+            finger_avg_angle(9, 10, 11, 12),
+            finger_avg_angle(13, 14, 15, 16),
+            finger_avg_angle(17, 18, 19, 20),
         ]
+        self._last_raw_features = features
+
+        if self._cal_open is not None and self._cal_fist is not None:
+            # 使用個人化 2 步校準區間（fist -> 30, open -> 255；thumb_yaw 保底 95）
+            mins_out = (35.0, 95.0, 30.0, 30.0, 30.0, 30.0)
+            raw = [
+                _map_range(feat, f_min, f_max, out_min, 255.0)
+                for feat, f_min, f_max, out_min in zip(features, self._cal_fist, self._cal_open, mins_out)
+            ]
+        else:
+            thumb_flex_a = _map_range(thumb_ip_ang, 115.0, 172.0, 40.0, 255.0)
+            thumb_flex_b = _map_range(thumb_reach, 0.55, 1.35, 40.0, 255.0)
+            raw = [
+                round(0.5 * thumb_flex_a + 0.5 * thumb_flex_b),
+                _map_range(thumb_yaw_ang, 18.0, 48.0, 95.0, 255.0),
+                _map_range(features[2], 82.0, 168.0, 30.0, 255.0),
+                _map_range(features[3], 82.0, 168.0, 30.0, 255.0),
+                _map_range(features[4], 82.0, 168.0, 30.0, 255.0),
+                _map_range(features[5], 82.0, 168.0, 30.0, 255.0),
+            ]
 
         # 自適應濾波：動作快時 alpha 自動拉高（零拖尾），靜止微抖時自動壓低
         now = time.perf_counter()

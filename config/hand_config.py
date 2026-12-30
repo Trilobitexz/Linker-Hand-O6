@@ -49,6 +49,20 @@ class TactileConfig:
     max_display_value: int = 220  # 熱力圖滿色階上限
     gentle_step: int = 4          # 輕抓每次逼近步進（越小越柔和）
     gentle_interval_sec: float = 0.05
+    slip_cop_threshold: float = 0.75   # 壓力重心位移超過 0.75 格即判定滑動
+    slip_drop_ratio: float = 0.25      # 總壓力驟降超過 25% 即判定滑動
+    slip_tighten_step: int = 6         # 偵測滑動時自動補力角度步進
+
+
+@dataclass(frozen=True)
+class CollisionGuardConfig:
+    """大拇指 × 食指幾何防干涉保護參數。"""
+
+    enabled: bool = True
+    index_bend_trigger: int = 115     # 食指彎曲小於此值時啟動防撞檢查
+    thumb_flex_trigger: int = 115     # 大拇指同時彎曲小於此值時啟動
+    safe_thumb_yaw_min: int = 125     # 干涉風險區內，限制大拇指對掌至少維持在此角度以上
+    stall_error_threshold: int = 25   # 目標與實測角度誤差超過此值視為受阻/碰撞
 
 
 # 預設手勢角度表（raw 0~255；255 通常為完全張開，0 為完全彎曲，實際方向請以實機測試為準）
@@ -65,3 +79,4 @@ PRESET_GESTURES: dict[str, tuple[int, ...]] = {
 SAFETY_LIMITS = SafetyLimits()
 CONNECTION_CONFIG = ConnectionConfig()
 TACTILE_CONFIG = TactileConfig()
+COLLISION_GUARD_CONFIG = CollisionGuardConfig()

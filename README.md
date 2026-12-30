@@ -17,9 +17,10 @@ Linker-Hand-O6/
 │       ├── driver/                 # 【底層：硬體驅動層】
 │       │   └── o6_driver.py        #   唯一直接呼叫官方 linkerbot_hand SDK 的地方
 │       ├── control/                # 【中層：控制邏輯層】
-│       │   └── controller.py       #   安全夾限、歸零、單指移動、預設手勢控制
+│       │   ├── controller.py       #   歸零、單指移動、平滑軌跡、觸覺防滑抓取
+│       │   └── safety.py           #   大拇指 × 食指幾何防干涉與堵轉偵測
 │       ├── vision/                 # 【視覺感知層】
-│       │   └── hand_tracker.py     #   OpenCV + MediaPipe 21 點手部追蹤與 O6 角度映射
+│       │   └── hand_tracker.py     #   OpenCV + MediaPipe 追蹤、65ms 預測補償、個人校準
 │       ├── sim/                    # 【物理模擬層】
 │       │   └── mujoco_env.py       #   MuJoCo O6 抓取場景與 6 軸角度映射
 │       └── utils/                  # 【工具層】未來放置日誌與數據記錄工具
@@ -33,7 +34,8 @@ Linker-Hand-O6/
 │   ├── 07_gentle_grasp.py          #   步驟 7：觸覺自適應輕抓（接觸即停止加壓）
 │   ├── 08_vision_teleop.py         #   步驟 8：鏡頭手勢即時模仿（OpenCV + MediaPipe）
 │   ├── 09_mujoco_viewer.py         #   步驟 9：MuJoCo 3D 物理模擬視窗（虛擬 O6）
-│   └── 10_vision_mujoco_grasp.py   #   步驟 10：鏡頭手勢即時控制 MuJoCo 虛擬 O6 抓物
+│   ├── 10_vision_mujoco_grasp.py   #   步驟 10：鏡頭手勢即時控制 MuJoCo 虛擬 O6 抓物
+│   └── 11_anti_slip_grasp.py       #   步驟 11：觸覺防滑抓取（壓力重心滑動偵測補力）
 ├── docs/                           # 官方規格書、接線圖、未來拆解紀錄
 ├── experiments/                    # 【階段二：性能基準量測與 CAN 分析】
 │   ├── 01_step_response.py         #   6 關節階躍響應（延遲、90% 到達時間、均速、誤差）

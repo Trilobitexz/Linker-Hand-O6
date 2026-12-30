@@ -12,6 +12,7 @@ from typing import Any, Sequence
 
 from config.hand_config import JOINT_COUNT, PRESET_GESTURES, SAFETY_LIMITS, TACTILE_CONFIG
 from linker_o6.driver import O6Driver
+from linker_o6.control.safety import ThumbIndexCollisionGuard
 
 
 # 各彎曲關節對應的指尖觸覺感測器名稱
@@ -24,11 +25,26 @@ JOINT_TO_FINGER: dict[int, str] = {
 }
 
 
-class O6Controller:
-    """高階手部控制器，建立在 O6Driver 之上。"""
+def compute_tactile_cop(points: Sequence[int], rows: int = TACTILE_CONFIG.rows, cols: int = TACTILE_CONFIG.cols) -> tuple[float | None, int]:
+    """計算單指 10x4 觸覺陣列的縱向壓力重心 (row_cop: 0.0~9.0) 與總壓力。"""
+    total = sum(points)
+    if total <= 0:
+        return None, 0
+    weighted_row = 0.0
+    for idx, val in enumerate(points):
+        if val > 0:
+            row = idx // cols
+            weighted_row += row * val
+    return weighted_row / total, total
 
-    def __init__(self, driver: O6Driver) -> None:
+
+class O6Controller:
+    """高階手部控制器，建立在 O6Driver 之上，內建大拇指×食指防干涉保護。"""
+
+    def __init__(self, driver: O6Driver, enable_collision_guard: bool = True) -> None:
         self.driver = driver
+        self.collision_guard = ThumbIndexCollisionGuard(enabled=enable_collision_guard)
+        self.last_guard_reason: str = ""
 
     @staticmethod
     def _clamp(value: int) -> int:
@@ -36,12 +52,13 @@ class O6Controller:
         return max(SAFETY_LIMITS.min_angle, min(SAFETY_LIMITS.max_angle, int(value)))
 
     def move_all(self, angles: Sequence[int]) -> list[int]:
-        """安全移動全部 6 個關節，並回傳實際下發的角度。"""
+        """安全移動全部 6 個關節（自動經過大拇指×食指防干涉過濾），回傳實際下發的角度。"""
         if len(angles) != JOINT_COUNT:
             raise ValueError(f"需要 {JOINT_COUNT} 個關節角度，但收到 {len(angles)} 個。")
-        safe_angles = [self._clamp(a) for a in angles]
-        self.driver.set_angles(safe_angles)
-        return safe_angles
+        guard_res = self.collision_guard.filter_angles(angles)
+        self.last_guard_reason = guard_res.reason if guard_res.intervened else ""
+        self.driver.set_angles(guard_res.angles)
+        return guard_res.angles
 
     def move_single_joint(self, joint_index: int, target_angle: int) -> list[int]:
         """只移動單一關節，其餘關節維持目前角度。"""
@@ -172,4 +189,65 @@ class O6Controller:
             "final_angles": target_angles,
             "locked_joints": sorted(locked),
             "peak_forces": peak_forces,
+        }
+
+    def hold_with_anti_slip(
+        self,
+        initial_angles: Sequence[int],
+        hold_sec: float = 8.0,
+        poll_sec: float = 0.08,
+        min_angle: int = 25,
+        cop_threshold: float = TACTILE_CONFIG.slip_cop_threshold,
+        drop_ratio: float = TACTILE_CONFIG.slip_drop_ratio,
+        tighten_step: int = TACTILE_CONFIG.slip_tighten_step,
+        on_slip: Any = None,
+    ) -> dict[str, Any]:
+        """抓取握持期間的觸覺防滑控制：追蹤 10x4 壓力重心與總壓力，偵測滑動自動補力。"""
+        angles = [self._clamp(a) for a in initial_angles]
+        baseline_tactile = self.driver.get_tactile()
+        base_cop: dict[int, float] = {}
+        base_sum: dict[int, int] = {}
+
+        for j, finger in JOINT_TO_FINGER.items():
+            pts = baseline_tactile.get(finger, [])
+            cop, total = compute_tactile_cop(pts)
+            if cop is not None and total >= TACTILE_CONFIG.contact_threshold:
+                base_cop[j] = cop
+                base_sum[j] = total
+
+        slip_events = 0
+        t0 = time.perf_counter()
+        while (time.perf_counter() - t0) < hold_sec:
+            tactile = self.driver.get_tactile()
+            tightened: list[str] = []
+
+            for j, finger in JOINT_TO_FINGER.items():
+                if j not in base_cop:
+                    continue
+                pts = tactile.get(finger, [])
+                cop, total = compute_tactile_cop(pts)
+                if cop is None or total == 0:
+                    continue
+
+                cop_shift = abs(cop - base_cop[j])
+                force_drop = (base_sum[j] - total) / max(1, base_sum[j])
+
+                if (cop_shift >= cop_threshold or force_drop >= drop_ratio) and angles[j] > min_angle:
+                    angles[j] = self._clamp(angles[j] - tighten_step)
+                    base_cop[j] = cop
+                    base_sum[j] = max(total, TACTILE_CONFIG.contact_threshold)
+                    tightened.append(f"{finger}(shift={cop_shift:.2f},drop={force_drop*100:.0f}%)")
+                    slip_events += 1
+
+            if tightened:
+                self.move_all(angles)
+                if on_slip is not None:
+                    on_slip(angles, tightened)
+
+            time.sleep(poll_sec)
+
+        return {
+            "final_angles": angles,
+            "slip_events": slip_events,
+            "monitored_joints": sorted(base_cop.keys()),
         }

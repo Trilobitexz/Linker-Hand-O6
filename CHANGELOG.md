@@ -4,6 +4,18 @@
 
 ---
 
+## [v0.7.0] - 2026-12-30
+
+### 新增（Added）
+- **大拇指 × 食指防干涉保護模組（`src/linker_o6/control/safety.py`）**
+  - 新增 `ThumbIndexCollisionGuard` 並整合進 `O6Controller.move_all()`：當食指與大拇指同時深彎進入掌心時，自動將 `thumb_yaw` 保護夾限於安全範圍，防止硬碰干涉，亦提供受阻關節偵測函式。
+- **視覺 2 步個人手形校準（`hand_tracker.py` & `08_vision_teleop.py`）**
+  - 在 `08_vision_teleop.py` 新增 **`C`** 鍵 2 步校準（張開一次 → 握拳一次），自動存檔至 `config/vision_calibration.json`，並同步升級為免切中文輸入法的 Windows 實體按鍵讀取。
+- **觸覺防滑抓取（`O6Controller.hold_with_anti_slip` & `scripts/11_anti_slip_grasp.py`）**
+  - 新增 `compute_tactile_cop()` 計算五指 `10×4` 壓力重心（CoP）與總壓力；握持期間一旦偵測重心位移或總壓力驟降（物體開始滑動），立即自動微幅加壓防滑。
+
+---
+
 ## [v0.6.1] - 2026-12-30
 
 ### 新增與優化（Changed）
