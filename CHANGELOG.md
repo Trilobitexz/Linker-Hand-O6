@@ -4,6 +4,17 @@
 
 ---
 
+## [v0.6.0] - 2026-12-30
+
+### 新增（Added）
+- **MuJoCo 物理模擬層（`src/linker_o6/sim/mujoco_env.py`）**
+  - 整合官方 O6 右手 MuJoCo MJCF 模型，建立含紅球與藍方塊的抓取物理場景（`grasp_scene.xml`），並實作 O6 6 軸 raw 角度至 MuJoCo 致動器的精準映射。
+- **MuJoCo 互動模擬腳本**
+  - 新增 `scripts/09_mujoco_viewer.py`：開啟純 CPU MuJoCo 3D 物理視窗操控虛擬 O6。
+  - 新增 `scripts/10_vision_mujoco_grasp.py`：將 OpenCV + MediaPipe 鏡頭手部追蹤直接串接至 MuJoCo 虛擬 O6，即時模擬抓取紅球（`1`）與藍方塊（`2`），並支援 `R` 鍵重置物體。
+
+---
+
 ## [v0.5.0] - 2026-12-30
 
 ### 新增（Added）
