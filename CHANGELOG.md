@@ -4,6 +4,18 @@
 
 ---
 
+## [v0.9.0] - 2026-12-31
+
+### 新增（Added）
+- **虛實同步數位雙生（`scripts/12_digital_twin_sync.py` & `O6MuJoCoEnv.get_o6_angles_from_ctrl`）**
+  - 支援三種實機 O6 ↔ MuJoCo 即時連動模式：
+    - `sim2real`（預設）：拉動 MuJoCo 右側 Control 滑桿即時帶動實體 O6（內建大拇指×食指防干涉保護）。
+    - `real2sim`：即時讀取實體 O6 回傳角度並 1:1 鏡像至 MuJoCo 3D 畫面。
+    - `vision`：透過鏡頭手勢同時同步驅動「實體 O6 ＋ MuJoCo 虛擬 O6」。
+  - 內建免切中文輸入法快捷鍵（`1` 張開 / `2` 握拳 / `3` 捏取 / `H` 歸零 / `R` 重置球 / `Q` 退出）。
+
+---
+
 ## [v0.8.0] - 2026-12-30
 
 ### 新增（Added）

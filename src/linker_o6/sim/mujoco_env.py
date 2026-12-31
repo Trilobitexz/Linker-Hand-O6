@@ -46,9 +46,11 @@ class O6MuJoCoEnv:
         self,
         scene_dir: Path | str = DEFAULT_SCENE_DIR,
         scene_file: str = DEFAULT_SCENE_FILE,
+        movable_wrist: bool = True,
     ) -> None:
         self.scene_dir = Path(scene_dir)
         self.scene_file = scene_file
+        self.movable_wrist = movable_wrist
         xml_path = self.scene_dir / self.scene_file
         if not xml_path.exists():
             raise FileNotFoundError(f"找不到 MuJoCo 場景檔：{xml_path}")
@@ -57,30 +59,30 @@ class O6MuJoCoEnv:
         try:
             os.chdir(self.scene_dir)
             spec = mujoco.MjSpec.from_file(self.scene_file)
-            hand_body = spec.body("rh_hand_base_link")
-
-            # 動態掛載 3 軸平移關節與位置致動器 (ctrl[6]=x, ctrl[7]=y, ctrl[8]=z)
-            for axis, name, rng in (
-                ([1.0, 0.0, 0.0], "wrist_x", list(WRIST_RANGES["x"])),
-                ([0.0, 1.0, 0.0], "wrist_y", list(WRIST_RANGES["y"])),
-                ([0.0, 0.0, 1.0], "wrist_z", list(WRIST_RANGES["z"])),
-            ):
-                hand_body.add_joint(
-                    name=name,
-                    type=mujoco.mjtJoint.mjJNT_SLIDE,
-                    axis=axis,
-                    range=rng,
-                    damping=25.0,
-                )
-                act = spec.add_actuator(
-                    name=f"{name}_drive",
-                    target=name,
-                    trntype=mujoco.mjtTrn.mjTRN_JOINT,
-                )
-                act.gainprm[0] = 800.0
-                act.biasprm[1] = -800.0
-                act.biasprm[2] = -55.0
-                act.biastype = mujoco.mjtBias.mjBIAS_AFFINE
+            if movable_wrist:
+                hand_body = spec.body("rh_hand_base_link")
+                # 動態掛載 3 軸平移關節與位置致動器 (ctrl[6]=x, ctrl[7]=y, ctrl[8]=z)
+                for axis, name, rng in (
+                    ([1.0, 0.0, 0.0], "wrist_x", list(WRIST_RANGES["x"])),
+                    ([0.0, 1.0, 0.0], "wrist_y", list(WRIST_RANGES["y"])),
+                    ([0.0, 0.0, 1.0], "wrist_z", list(WRIST_RANGES["z"])),
+                ):
+                    hand_body.add_joint(
+                        name=name,
+                        type=mujoco.mjtJoint.mjJNT_SLIDE,
+                        axis=axis,
+                        range=rng,
+                        damping=25.0,
+                    )
+                    act = spec.add_actuator(
+                        name=f"{name}_drive",
+                        target=name,
+                        trntype=mujoco.mjtTrn.mjTRN_JOINT,
+                    )
+                    act.gainprm[0] = 800.0
+                    act.biasprm[1] = -800.0
+                    act.biasprm[2] = -55.0
+                    act.biastype = mujoco.mjtBias.mjBIAS_AFFINE
 
             self.model = spec.compile()
             self.data = mujoco.MjData(self.model)
@@ -92,7 +94,8 @@ class O6MuJoCoEnv:
         self._cube_qpos_adr = self._get_freejoint_qpos_adr("cube_freejoint")
         self._cube_qvel_adr = self._get_freejoint_qvel_adr("cube_freejoint")
         self.active_object = "ball"
-        self.set_wrist_pos(0.0, 0.0, 0.0)
+        if movable_wrist:
+            self.set_wrist_pos(0.0, 0.0, 0.0)
         self.reset_object("ball")
 
     def _get_freejoint_qpos_adr(self, name: str) -> int:
@@ -122,9 +125,31 @@ class O6MuJoCoEnv:
 
     def set_wrist_pos(self, x: float, y: float, z: float) -> None:
         """設定手掌 3D 目標位置（公尺）。"""
+        if not self.movable_wrist:
+            return
         self.data.ctrl[6] = max(WRIST_RANGES["x"][0], min(WRIST_RANGES["x"][1], float(x)))
         self.data.ctrl[7] = max(WRIST_RANGES["y"][0], min(WRIST_RANGES["y"][1], float(y)))
         self.data.ctrl[8] = max(WRIST_RANGES["z"][0], min(WRIST_RANGES["z"][1], float(z)))
+
+    def get_o6_angles_from_ctrl(self) -> list[int]:
+        """將 MuJoCo 目前 6 顆致動器目標 (rad) 反向換算為 O6 6 軸 raw 角度 (0~255)。"""
+
+        def rad_to_raw(rad_val: float, max_rad: float) -> int:
+            ratio = max(0.0, min(1.0, float(rad_val) / max(1e-6, max_rad)))
+            raw = round(255.0 * (1.0 - ratio))
+            return max(SAFETY_LIMITS.min_angle, min(SAFETY_LIMITS.max_angle, raw))
+
+        # MuJoCo ctrl[0]=thumb_yaw, ctrl[1]=thumb_pitch -> O6 [0]=thumb_flex, [1]=thumb_yaw
+        thumb_yaw_raw = rad_to_raw(self.data.ctrl[0], ACTUATOR_MAX_RAD[0])
+        thumb_flex_raw = rad_to_raw(self.data.ctrl[1], ACTUATOR_MAX_RAD[1])
+        return [
+            thumb_flex_raw,
+            thumb_yaw_raw,
+            rad_to_raw(self.data.ctrl[2], ACTUATOR_MAX_RAD[2]),
+            rad_to_raw(self.data.ctrl[3], ACTUATOR_MAX_RAD[3]),
+            rad_to_raw(self.data.ctrl[4], ACTUATOR_MAX_RAD[4]),
+            rad_to_raw(self.data.ctrl[5], ACTUATOR_MAX_RAD[5]),
+        ]
 
     def set_o6_angles(self, angles: Sequence[int]) -> None:
         """輸入 O6 6 軸 raw 角度 (0~255)，更新 MuJoCo 6 顆手指致動器目標。"""
