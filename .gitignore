@@ -20,6 +20,9 @@ desktop.ini
 *.log
 *.tmp
 
+# Local-only notes (kept on local machine, not pushed to GitHub)
+notes/
+
 # Large binary 3D meshes and ML model weights (re-downloadable)
 assets/o6_right/
 assets/mujoco_o6/
